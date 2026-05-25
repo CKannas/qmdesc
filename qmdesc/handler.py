@@ -1,7 +1,7 @@
 """
 This module defines the PathwayRankingHandler for use in Torchserve.
 """
-from typing import Dict
+from typing import Dict, List, Optional
 
 import pkg_resources
 import torch
@@ -31,7 +31,17 @@ class ReactivityDescriptorHandler():
 
         # Load model and args
         stream = pkg_resources.resource_stream(__name__, model_pt_path)
-        state = torch.load(stream, lambda storage, loc: storage)
+        torch_version = torch.__version__.split('.')
+        major = int(torch_version[0])
+        minor = int(''.join(filter(str.isdigit, torch_version[1])))
+        # For torch 1.12 and below, weights_only argument is not supported.
+        # For torch 1.13 and above, weights_only argument has been introduced, defaults to False.
+        # For torch 2.6 and above, weight_only argument switched to default to True, which will cause error when loading the model trained with torch 2.5 and below.
+        # So we set weights_only to False for torch 1.13 and above.
+        if (major == 1 and minor >= 13) or major >= 2:
+            state = torch.load(stream, map_location='cpu', weights_only=False)
+        else:
+            state = torch.load(stream, map_location='cpu')
         args, loaded_state_dict = state['args'], state['state_dict']
         atom_fdim = get_atom_fdim()
         bond_fdim = get_bond_fdim() + atom_fdim
@@ -43,7 +53,7 @@ class ReactivityDescriptorHandler():
 
         self.initalized = True
 
-    def _preprocess(self, smiles: str):
+    def _preprocess(self, smiles: List[str]):
         """
         Preprocess SMILES
 
@@ -91,7 +101,7 @@ class ReactivityDescriptorHandler():
 
     def predict(self,
                 smiles: str,
-                sdf: str = None) -> Dict:
+                sdf: Optional[str] = None) -> Dict:
         """
         Wrap the preprocess, inference, and postprocess
 
@@ -143,6 +153,6 @@ def qmdesc() -> None:
     args = parser.parse_args()
 
     predictor = ReactivityDescriptorHandler()
-    results = predictor.predict(args.smiles, sdf=args.sdf)
+    _ = predictor.predict(args.smiles, sdf=args.sdf)
 
 
